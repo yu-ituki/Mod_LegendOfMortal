@@ -1,12 +1,16 @@
 ﻿using BepInEx;
 using BepInEx.Unity.Mono;
+
 using HarmonyLib;
+
 using Mortal.Core;
+using Mortal.Story;
+
 using System;
 using System.Collections;
-using UnityEngine;
-using Fungus;
+using System.Reflection;
 
+using UnityEngine;
 
 namespace Mod
 {
@@ -14,17 +18,6 @@ namespace Mod
 	public class Plugin : BaseUnityPlugin
 	{
 		private const string QUICK_SAVE_SLOT = "quicksave";
-		private static string[] c_SaveEnableDialogNames = new string[] {
-			"TalkMenuDialog",
-			"SectionFree01_MenuDialog",
-			"SectionFree02_MenuDialog",
-			"SectionFree03_MenuDialog",
-			"SectionFree04_MenuDialog",
-			"SectionFree05_MenuDialog",
-			"SectionFree06_MenuDialog",
-			"MeetMenuDialog",
-
-		};
 
 		public static Plugin Instance { get; private set; }
 
@@ -35,7 +28,8 @@ namespace Mod
 		private bool m_IsShowingNotification = false;
 		private Coroutine m_NotificationCoroutine;
 
-
+		private static FieldInfo s_MenuPanelControllerField;
+		private static FieldInfo s_SaveButtonField;
 
 		private void Awake() {
 			Instance = this;
@@ -62,7 +56,7 @@ namespace Mod
 			if (Input.GetKeyDown(ModConfig.QuickLoadKey.Value))
 				QuickLoad();
 		}
-		
+
 		/// <summary>
 		/// クイックセーブの実行処理（内部で安全性をチェックして判定・弾く）
 		/// </summary>
@@ -88,30 +82,14 @@ namespace Mod
 				currentScene == "Combat" ||
 				currentScene == "GameOver" ||
 				currentScene == "End" ||
-				currentScene == "DemoEnd") 
-			{
+				currentScene == "DemoEnd") {
 				ShowNotification($"[QuickSave] 現在のシーン('{currentScene}')ではセーブできません。");
 				return false;
 			}
-				
-			// Story状態でも特定メニュー（TalkMenuDialog / SectionFree01_MenuDialog / MeetMenuDialog）のときだけ許可する
-			if (currentScene == "Story") {
-				var dialog = Fungus.MenuDialog.ActiveMenuDialog;
-				if (dialog == null || !dialog.gameObject.activeInHierarchy) {
-					ShowNotification("[QuickSave] 会話中のためセーブできません。");
-					return false;
-				}
 
-				// 判定ロジック:
-				// 1. dialog が null、またはアクティブでない場合は不可
-				// 2. 名前が "SectionFree01_MenuDialog" で始まらない場合は不可
-				DebugUtil.LogWarning($"!!!!!!!!!!!!!!{dialog.name}");
-
-				bool isTargetDialog = Array.Exists(c_SaveEnableDialogNames, name => dialog.name.StartsWith(name, StringComparison.Ordinal));
-				if (!isTargetDialog) {
-					ShowNotification("[QuickSave] 会話中のためセーブできません。");
-					return false;
-				}
+			if ((currentScene == "Story" || currentScene == "Free") && !IsGameSaveAllowedByGame()) {
+				ShowNotification("[QuickSave] ゲーム側がセーブを許可していないためセーブできません。");
+				return false;
 			}
 			try {
 				SaveSystem.Instance.SaveGameData(QUICK_SAVE_SLOT);
@@ -123,6 +101,37 @@ namespace Mod
 				return true;
 			} catch (System.Exception ex) {
 				ShowNotification($"[QuickSave] クイックセーブ失敗: {ex.Message}");
+				return false;
+			}
+		}
+
+		private bool IsGameSaveAllowedByGame() {
+			try {
+				var sm = StoryManager.Instance;
+				if (sm == null) return true;
+
+				// アクション実行不可時やログ表示中などのチェック
+				if (!sm.EnableAction) return false;
+
+				if (s_MenuPanelControllerField == null) {
+					s_MenuPanelControllerField = typeof(StoryManager).GetField("_menuPanelController", BindingFlags.NonPublic | BindingFlags.Instance);
+				}
+				if (s_MenuPanelControllerField == null) return false;
+
+				var menuPanel = s_MenuPanelControllerField.GetValue(sm) as MenuPanel;
+				if (menuPanel == null) return false;
+
+				if (s_SaveButtonField == null) {
+					s_SaveButtonField = typeof(MenuPanel).GetField("_saveButton", BindingFlags.NonPublic | BindingFlags.Instance);
+				}
+				if (s_SaveButtonField == null) return false;
+
+				var saveButton = s_SaveButtonField.GetValue(menuPanel) as UnityEngine.UI.Button;
+				if (saveButton == null) return false;
+
+				return saveButton.interactable;
+			} catch (Exception ex) {
+				DebugUtil.LogWarning($"[QuickSave] セーブ許可判定失敗: {ex.Message}");
 				return false;
 			}
 		}
