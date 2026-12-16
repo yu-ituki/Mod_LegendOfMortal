@@ -80,6 +80,7 @@ namespace Mod
 				//currentScene == "Story" ||
 				currentScene == "Battle" ||
 				currentScene == "Combat" ||
+				currentScene == "Pinball" ||
 				currentScene == "GameOver" ||
 				currentScene == "End" ||
 				currentScene == "DemoEnd") {
@@ -176,7 +177,7 @@ namespace Mod
 
 				// 5. ミッション/イベントフラグ状態の更新
 				if (MissionManagerData.Instance != null) {
-					MissionManagerData.Instance.UpdateCheckMissions();
+					MissionManagerData.Instance.UpdateCheckMissions(fromLoad: true);
 				}
 
 				// 6. 画面・シーンの読み込み＆描画切替
